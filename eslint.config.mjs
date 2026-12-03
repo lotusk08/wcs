@@ -4,14 +4,15 @@ import globals from 'globals';
 import hooks from 'eslint-plugin-react-hooks';
 
 export default defineConfig([
-  globalIgnores(['node_modules/*', 'admin/node_modules/*', 'admin/dist/*', 'admin/vite.config.ts', '.vercel/*', '.local/*']),
+  globalIgnores(['node_modules/*', 'admin/node_modules/*', 'admin/dist/*', 'admin/vite.config.ts', '.local/*', '.wrangler/*']),
   js.configs.recommended,
   {
-    files: ['**/*.cjs'],
-    languageOptions: { sourceType: 'commonjs', globals: { ...globals.node, think: 'readonly' } }
+    files: ['src/**/*.js'],
+    // nodejs_compat gives Workers a global Buffer.
+    languageOptions: { globals: { ...globals.serviceworker, Buffer: 'readonly' } }
   },
   {
-    files: ['**/*.mjs'],
+    files: ['scripts/**/*.js', 'test/**/*.{js,mjs}', '**/*.mjs'],
     languageOptions: { globals: globals.node }
   },
   {

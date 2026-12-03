@@ -1,4 +1,6 @@
-.vercel
 admin/node_modules
-.local/
 node_modules/
+.local/
+.wrangler/
+.dev.vars*
+!.dev.vars.example

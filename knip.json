@@ -3,14 +3,16 @@
   "workspaces": {
     ".": {
       "entry": [
-        "index.cjs",
-        "test/*.test.cjs",
+        "src/index.js",
+        "scripts/*.js",
+        "test/*.test.js",
+        "test/serve-local.js",
         "test/e2e/*.mjs"
       ],
       "project": [
-        "*.{cjs,mjs}",
-        "lib/**/*.cjs",
-        "test/**/*.{cjs,mjs}"
+        "src/**/*.js",
+        "scripts/**/*.js",
+        "test/**/*.{js,mjs}"
       ]
     },
     "admin": {

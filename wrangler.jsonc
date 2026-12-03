@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "line",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  // node:crypto and Buffer for the passkey, sign-in and 2FA libraries.
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "line.stevehoang.com", "custom_domain": true }],
+  // Off: the admin and passkeys only work on line.stevehoang.com (SECURE_DOMAINS, the passkeys' relying party).
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "line",
+      // From `wrangler d1 create line`. See README, Deploying.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // The admin bundle is served by the Worker itself (/admin.js), so it is part of the upload as text.
+  "rules": [{ "type": "Text", "globs": ["**/admin/dist/admin.js"], "fallthrough": false }],
+  // Variables set in the dashboard survive `wrangler deploy`. Secrets: `wrangler secret put NAME`.
+  "keep_vars": true,
+  // Once a day: clear expired sign-in counters and used passkey challenges (wl_Limits).
+  "triggers": { "crons": ["17 4 * * *"] },
+  "observability": { "enabled": true }
+}

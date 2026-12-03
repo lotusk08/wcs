@@ -2595,10 +2595,6 @@ textarea.composer-input:disabled {
   color: var(--danger);
 }
 
-.panel .passkey-hint {
-  margin: 14px 0 0;
-}
-
 .step2-apps {
   padding-left: 18px;
 }

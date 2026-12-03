@@ -1,0 +1,26 @@
+# For `npm run dev` (wrangler dev): copy to .dev.vars, which is never committed. In production these are Worker
+# secrets (`npx wrangler secret put NAME`) or variables (the dashboard); see README, Settings.
+
+# Signs sign-in tokens and passkey challenges. Keep the old server's value (JWT_TOKEN, or TIDB_PASSWORD if it had
+# none) so existing sign-ins carry over.
+JWT_TOKEN=local-development-secret
+
+# Mail over SMTP (port 465 or 587; Workers cannot use 25): a known SMTP_SERVICE, or SMTP_HOST/SMTP_PORT/SMTP_SECURE.
+# SMTP_SERVICE=
+# SMTP_HOST=
+# SMTP_PORT=
+# SMTP_SECURE=
+# SMTP_USER=
+# SMTP_PASS=
+# AUTHOR_EMAIL=
+# SENDER_NAME=
+# SENDER_EMAIL=
+
+# The login form's captcha: the secret here, the site key as a variable.
+# TURNSTILE_SECRET=
+# TURNSTILE_KEY=
+# RECAPTCHA_V3_SECRET=
+# RECAPTCHA_V3_KEY=
+
+# Local only: the address the mails link to (production: https://line.stevehoang.com).
+SERVER_URL=http://localhost:8787

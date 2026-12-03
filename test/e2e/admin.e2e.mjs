@@ -281,7 +281,7 @@ const HOSTILE = [
   await post('See [my link](https://example.org/page) and **bold** markdown');
   for (const h of HOSTILE) await post(h);
   const list = await api('comment?type=list&status=waiting&page=1', { token: adminToken });
-  check(4, 'anonymous comments seeded as waiting (COMMENT_AUDIT is on in index.cjs)', list.data?.waitingCount === 38, `waiting=${list.data?.waitingCount}`);
+  check(4, 'anonymous comments seeded as waiting (COMMENT_AUDIT is fixed on in src/config.js)', list.data?.waitingCount === 38, `waiting=${list.data?.waitingCount}`);
 }
 
 {
@@ -1170,7 +1170,6 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
   const PASSWORD = 'New-pass-22';
   const notice = (page) => page.locator('.notice').textContent().catch(() => '');
   const stored = (page) => page.evaluate(() => ({ session: sessionStorage.getItem('TOKEN'), local: localStorage.getItem('TOKEN') }));
-  const setPasskeys = (value) => fetch(`${BASE}/__passkeys`, { method: 'POST', body: value });
   const noAutofill = (ctx) => ctx.addInitScript(() => {
     if (window.PublicKeyCredential) window.PublicKeyCredential.isConditionalMediationAvailable = async () => false;
   });
@@ -1191,15 +1190,14 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
   const shots = (name) => `${OUT}/passkey-${name}.png`;
   const me = (await api('token', { token: adminToken })).data;
 
-  await setPasskeys('');
   {
     const ctx = await ctxFor();
     await noAutofill(ctx);
     const page = await open(ctx, '/login');
-    check(11, 'no PASSKEYS: the passkey button still shows wherever WebAuthn works, email joins passkey autofill', (await page.locator('.btn-passkey').count()) === 1 && (await page.locator('input[name=email]').getAttribute('autocomplete')) === 'username webauthn');
+    check(11, 'no passkeys yet: the passkey button still shows wherever WebAuthn works, email joins passkey autofill', (await page.locator('.btn-passkey').count()) === 1 && (await page.locator('input[name=email]').getAttribute('autocomplete')) === 'username webauthn');
     await page.locator('.btn-passkey').click();
     await page.locator('.notice').waitFor({ timeout: 5000 }).catch(() => {});
-    check(11, 'no PASSKEYS: pressing it says passkeys are not set up, inline', /aren't set up on this server/iu.test(await notice(page)) && (await loc(page)) === '/login' && !(await page.locator('.btn-passkey').isDisabled()), await notice(page));
+    check(11, 'no passkeys yet: pressing it says passkeys are not set up, inline', /aren't set up on this server/iu.test(await notice(page)) && (await loc(page)) === '/login' && !(await page.locator('.btn-passkey').isDisabled()), await notice(page));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: shots('login-not-configured-390-light') });
     await ctx.close();
@@ -1229,7 +1227,7 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
   const guestReg = await fetch(`${BASE}/api/passkey/register/options`, { method: 'POST', headers: { authorization: `Bearer ${guestToken}` } });
   const noConfig = await fetch(`${BASE}/api/passkey/login/options`, { method: 'POST' });
   check(11, 'passkey API: listing and registration need the administrator', unauth.status === 401 && guestList.status === 403 && guestReg.status === 403, `${unauth.status} ${guestList.status} ${guestReg.status}`);
-  check(11, 'passkey API: sign-in options say not configured without PASSKEYS', noConfig.status === 404 && (await noConfig.json()).errno === 'passkey_not_configured', String(noConfig.status));
+  check(11, 'passkey API: sign-in options say not configured while none is stored', noConfig.status === 404 && (await noConfig.json()).errno === 'passkey_not_configured', String(noConfig.status));
 
   let credential;
   {
@@ -1253,7 +1251,7 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     await section.screenshot({ path: shots('profile-added-390-light') });
     await page.setViewportSize({ width: 1280, height: 800 });
     const listed = await api('passkey', { token: adminToken });
-    check(11, 'the passkey is stored in the database straight away', listed.data?.storage === 'database' && listed.data.passkeys.length === 1 && listed.data.passkeys[0].name === 'E2E key' && listed.data.passkeys[0].source === 'app' && !('publicKey' in listed.data.passkeys[0]), JSON.stringify(listed.data ?? listed).slice(0, 160));
+    check(11, 'the passkey is stored in the database straight away, without its public key in the answer', listed.data?.passkeys?.length === 1 && listed.data.passkeys[0].name === 'E2E key' && listed.data.passkeys[0].mine === true && !('publicKey' in listed.data.passkeys[0]), JSON.stringify(listed.data ?? listed).slice(0, 160));
     ({ credentials: [credential] } = await cdp.send('WebAuthn.getCredentials', { authenticatorId }));
     check(11, 'the authenticator holds a discoverable credential for localhost', credential?.isResidentCredential === true && credential.rpId === 'localhost', JSON.stringify(credential ?? {}).slice(0, 120));
 
@@ -1278,7 +1276,7 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     const ctx = await ctxFor();
     const page = await open(ctx, '/login');
     const button = page.locator('.btn-passkey');
-    check(11, 'with a stored passkey (no PASSKEYS, no restart) the login page offers a passkey button above the form', (await button.count()) === 1 && (await page.evaluate(() => document.querySelector('.btn-passkey').compareDocumentPosition(document.querySelector('form[name=login]')) & Node.DOCUMENT_POSITION_FOLLOWING)) > 0 && (await button.textContent()).includes('Sign in with a passkey'));
+    check(11, 'with a stored passkey (no restart) the login page offers a passkey button above the form', (await button.count()) === 1 && (await page.evaluate(() => document.querySelector('.btn-passkey').compareDocumentPosition(document.querySelector('form[name=login]')) & Node.DOCUMENT_POSITION_FOLLOWING)) > 0 && (await button.textContent()).includes('Sign in with a passkey'));
     check(11, 'the email field joins passkey autofill', (await page.locator('input[name=email]').getAttribute('autocomplete')) === 'username webauthn');
     await ctx.close();
   }
@@ -1400,24 +1398,6 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     await ctx.close();
   }
 
-  const envKey = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const envJwk = envKey.publicKey.export({ format: 'jwk' });
-  const envRawId = crypto.randomBytes(16);
-  const envCose = Buffer.concat([
-    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]),
-    Buffer.from(envJwk.x, 'base64url'),
-    Buffer.from([0x22, 0x58, 0x20]),
-    Buffer.from(envJwk.y, 'base64url'),
-  ]);
-  const envCredential = {
-    credentialId: envRawId.toString('base64'),
-    isResidentCredential: true,
-    rpId: 'localhost',
-    privateKey: envKey.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
-    userHandle: Buffer.from(String(me.objectId)).toString('base64'),
-    signCount: 0,
-  };
-  const envId = envRawId.toString('base64url');
   const profile = async (ctx) => {
     const page = await open(ctx, '/profile');
     await page.locator('#passkeys .passkey-item, #passkeys .muted').first().waitFor({ timeout: 5000 }).catch(() => {});
@@ -1443,17 +1423,24 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     return result;
   };
 
-  await setPasskeys(JSON.stringify([{ id: envId, publicKey: envCose.toString('base64url'), userId: String(me.objectId), name: 'Steve Hoang', transports: ['internal'], createdAt: '2026-01-15T09:30:00.000Z' }]));
+  let second;
   {
     const ctx = await ctxFor({ token: adminToken });
-    const page = await profile(ctx);
+    const page = await open(ctx);
+    const { cdp, authenticatorId } = await authenticator(page);
+    await page.goto(`${BASE}/profile`);
+    await settle(page);
     const section = page.locator('#passkeys');
-    check(11, 'a PASSKEYS entry is imported and listed next to the stored passkey', (await names(page)).join(',') === 'E2E key,Steve Hoang' && /Added Jan 15, 2026/u.test(await section.locator('.passkey-item-meta').nth(1).textContent()), (await names(page)).join(','));
-    check(11, 'the section says PASSKEYS in Vercel is no longer needed', /PASSKEYS in Vercel is no longer needed.*delete the variable/iu.test(await section.locator('.passkey-hint').textContent().catch(() => '')), await section.locator('.passkey-hint').textContent().catch(() => ''));
+    await section.locator('.passkey-item').first().waitFor({ timeout: 5000 }).catch(() => {});
+    await page.fill('input[name=passkeyName]', 'Steve Hoang');
+    await section.getByRole('button', { name: 'Add passkey' }).click();
+    await section.locator('.passkey-status').waitFor({ timeout: 10000 }).catch(() => {});
+    ({ credentials: [second] } = await cdp.send('WebAuthn.getCredentials', { authenticatorId }));
+    check(11, 'a second passkey, from another device, is listed after the first', (await names(page)).join(',') === 'E2E key,Steve Hoang' && /Not used yet/u.test(await section.locator('.passkey-item-meta').nth(1).textContent()), (await names(page)).join(','));
     await ctx.close();
   }
-  const imported = await passkeySignIn(envCredential);
-  check(11, 'the imported PASSKEYS entry signs in', imported.at === '/' && imported.heading === 'Comments' && Boolean(imported.token), JSON.stringify(imported));
+  const signedSecond = await passkeySignIn(second);
+  check(11, 'the second passkey signs in', signedSecond.at === '/' && signedSecond.heading === 'Comments' && Boolean(signedSecond.token), JSON.stringify(signedSecond));
 
   {
     const overflow = [];
@@ -1489,7 +1476,7 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     const ctx = await ctxFor({ token: adminToken, width: 390 });
     const page = await profile(ctx);
     const section = page.locator('#passkeys');
-    check(11, 'the imported passkey shows when it was last used', /Last used/u.test(await section.locator('.passkey-item-meta').nth(1).textContent()), await section.locator('.passkey-item-meta').nth(1).textContent());
+    check(11, 'the second passkey shows when it was last used', /Last used/u.test(await section.locator('.passkey-item-meta').nth(1).textContent()), await section.locator('.passkey-item-meta').nth(1).textContent());
     const item = section.locator('.passkey-item').first();
     await item.getByRole('button', { name: 'Remove E2E key' }).click();
     const confirmBox = item.locator('.passkey-confirm[role=alertdialog]');
@@ -1525,19 +1512,18 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     await section.locator('.passkey-item').nth(1).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
 
     await section.locator('.passkey-item').first().getByRole('button', { name: 'Remove Steve Hoang' }).click();
-    check(11, 'the confirm for an imported passkey says it will not be imported again', /won't be imported again/u.test(await section.locator('.passkey-confirm').textContent().catch(() => '')));
     await section.locator('.act-passkey-remove').click();
     await section.locator('.muted', { hasText: 'No passkeys' }).waitFor({ timeout: 5000 }).catch(() => {});
-    check(11, 'removing the imported PASSKEYS entry works and says it stays removed', (await names(page)).length === 0 && /stays removed even though PASSKEYS/u.test(await section.locator('.passkey-status').textContent().catch(() => '')), await section.textContent());
+    check(11, 'removing the last passkey works and says so', (await names(page)).length === 0 && /“Steve Hoang” is removed/u.test(await section.locator('.passkey-status').textContent().catch(() => '')), await section.textContent());
     await page.reload();
     await settle(page);
     await section.locator('.muted').first().waitFor({ timeout: 5000 }).catch(() => {});
-    check(11, 'after a reload the removed PASSKEYS entry is not imported again', (await names(page)).length === 0 && /no passkeys/iu.test(await section.textContent()));
+    check(11, 'after a reload the list is still empty', (await names(page)).length === 0 && /no passkeys/iu.test(await section.textContent()));
     check(11, 'no native dialogs or page errors while removing passkeys', !page.__dialogs.length && !page.__console.filter((e) => !e.startsWith('Failed to load resource')).length, [...page.__dialogs, ...page.__console].join(' | '));
     await ctx.close();
   }
-  const removedEnv = await passkeySignIn(envCredential);
-  check(11, 'the removed PASSKEYS entry no longer signs in either', removedEnv.at === '/login' && !removedEnv.token && Boolean(removedEnv.notice), JSON.stringify(removedEnv));
+  const removedSecond = await passkeySignIn(second);
+  check(11, 'the removed second passkey no longer signs in either', removedSecond.at === '/login' && !removedSecond.token && Boolean(removedSecond.notice), JSON.stringify(removedSecond));
   const emptyOptions = await fetch(`${BASE}/api/passkey/login/options`, { method: 'POST' });
   check(11, 'with every passkey removed, sign-in options say not configured', emptyOptions.status === 404 && (await emptyOptions.json()).errno === 'passkey_not_configured', String(emptyOptions.status));
 
@@ -1549,20 +1535,20 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
     check(11, 'with every passkey removed the button stays', (await page.locator('.btn-passkey').count()) === 1);
     await ctx.close();
   }
-  await setPasskeys('');
 }
 
 {
   const ctx = await ctxFor({ width: 390, token: adminToken });
   await ctx.route(`${BASE}/api/passkey?*`, (route) => route.fulfill({
-    status: 200,
+    status: 503,
     contentType: 'application/json',
-    body: JSON.stringify({ errno: 0, errmsg: '', data: { enabled: true, storage: 'env', notice: { errno: 'passkey_storage_error', message: 'The passkey table wl_Passkeys could not be created: CREATE command denied' }, status: 'ok', rpID: 'localhost', passkeys: [{ id: 'EnV', name: 'Old key', createdAt: '2026-01-15T00:00:00Z', lastUsedAt: '', transports: [], source: 'env', inEnv: true, mine: true }] } }),
+    body: JSON.stringify({ errno: 'passkey_storage_error', errmsg: 'Passkeys could not be read: D1_ERROR' }),
   }));
   const page = await open(ctx, '/profile');
   const section = page.locator('#passkeys');
+  await section.locator('.passkey-error').waitFor({ timeout: 5000 }).catch(() => {});
   const text = await section.textContent();
-  check(11, 'storage unavailable: Passkeys says why and is read-only, with no Add and no Remove', /can't save passkeys in its database/iu.test(text) && /CREATE command denied/u.test(text) && /Old key/u.test(text) && (await section.locator('.act-passkey-add').count()) === 0 && (await section.locator('.passkey-remove').count()) === 0, text.slice(0, 200));
+  check(11, "storage unavailable: Passkeys says the list couldn't be loaded and shows none", /Couldn't load the passkeys/u.test(text) && (await section.locator('.passkey-item').count()) === 0, text.slice(0, 200));
   await ctx.close();
 }
 
@@ -1627,7 +1613,7 @@ check(6, 'no horizontal scroll at 320/360/390/414/768/1280 on every page, both t
   const text = 'Maths $E=mc^2$, :smile: :+1:, H~2~O and x^2^\n\n```js\nconst answer = 42;\n```';
   const posted = await api('comment', { method: 'POST', body: { nick: 'Marky', mail: 'marky@example.com', link: '', comment: text, url: '/posts/markdown/', ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15' } });
   const html = posted.data?.comment ?? '';
-  check(13, 'a new comment waits for review (COMMENT_AUDIT is on in index.cjs)', posted.data?.status === 'waiting', JSON.stringify(posted).slice(0, 160));
+  check(13, 'a new comment waits for review (COMMENT_AUDIT is fixed on in src/config.js)', posted.data?.status === 'waiting', JSON.stringify(posted).slice(0, 160));
   check(13, 'no TeX, emoji shortcodes, ~sub~ or ^sup^ in comments; code is still highlighted by Prism', !/<svg|mjx|<sub>|<sup>|\u{1F604}|\u{1F44D}/u.test(html) && ['$E=mc^2$', ':smile:', ':+1:', 'H~2~O', 'x^2^'].every((part) => html.includes(part)) && html.includes('class="token keyword"'), html.slice(0, 300));
   check(13, 'the new comment keeps its Browser/OS labels and gets the guest cat', posted.data?.browser === 'Safari17.5' && posted.data?.os === 'macOS 10.15.7' && posted.data?.avatar === proxied(CAT), `${posted.data?.browser} | ${posted.data?.os} | ${posted.data?.avatar}`);
 }

@@ -20,7 +20,7 @@ const formatDate = (value, language) => {
 
 const isDuplicate = (err) => err?.code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED' || err?.errno === 'passkey_exists';
 
-function PasskeyItem({ item, fresh, readOnly, confirming, removing, onAsk, onCancel, onRemove }) {
+function PasskeyItem({ item, fresh, confirming, removing, onAsk, onCancel, onRemove }) {
   const { t, i18n } = useTranslation();
   const askRef = useRef(null);
   const confirmRef = useRef(null);
@@ -47,7 +47,7 @@ function PasskeyItem({ item, fresh, readOnly, confirming, removing, onAsk, onCan
               .join(' · ')}
           </span>
         </span>
-        {confirming || readOnly ? null : (
+        {confirming ? null : (
           <button
             ref={askRef}
             type="button"
@@ -69,10 +69,7 @@ function PasskeyItem({ item, fresh, readOnly, confirming, removing, onAsk, onCan
             if (event.key === 'Escape') onCancel();
           }}
         >
-          <p id={textId}>
-            {t('remove passkey confirm', { name: item.name })}
-            {item.inEnv ? ` ${t('passkey remove env note')}` : ''}
-          </p>
+          <p id={textId}>{t('remove passkey confirm', { name: item.name })}</p>
           <div className="confirm-actions">
             <button type="button" className="btn" onClick={onCancel} disabled={removing}>
               {t('cancel')}
@@ -106,7 +103,6 @@ export default function Passkeys() {
   const statusRef = useRef(null);
   const supported = passkeySupported();
   const list = data ? data.passkeys : null;
-  const envOnly = data?.storage === 'env';
 
   useEffect(() => {
     let alive = true;
@@ -172,7 +168,7 @@ export default function Passkeys() {
       update(next);
       setConfirmId(null);
       setExists(false);
-      setStatus({ kind: 'removed', name: item.name, stillInEnv: next.stillInEnv === true });
+      setStatus({ kind: 'removed', name: item.name });
       requestAnimationFrame(() => statusRef.current?.focus());
     } catch (err) {
       setError(err?.errno === 'passkey_unknown' ? t('passkey already removed') : t('passkey remove failed'));
@@ -190,13 +186,6 @@ export default function Passkeys() {
       <h2 className="panel-title">{t('passkeys')}</h2>
       <p>{t('passkeys description')}</p>
 
-      {envOnly ? (
-        <div className="passkey-note" role="note">
-          <p>{t('passkey storage env')}</p>
-          {data.notice?.message ? <p className="field-hint">{data.notice.message}</p> : null}
-        </div>
-      ) : null}
-
       {list === null ? (
         <p className="muted">{t('loading')}</p>
       ) : list.length ? (
@@ -206,7 +195,6 @@ export default function Passkeys() {
               key={item.id}
               item={item}
               fresh={status?.kind === 'added' && status.id === item.id}
-              readOnly={envOnly}
               confirming={confirmId === item.id}
               removing={removing && confirmId === item.id}
               onAsk={() => {
@@ -226,9 +214,7 @@ export default function Passkeys() {
         <p ref={statusRef} tabIndex={-1} className="passkey-status" role="status">
           <Icon name="check" size={18} />
           <span>
-            {status.kind === 'added'
-              ? t('passkey saved', { name: status.name })
-              : `${t('passkey removed', { name: status.name })}${status.stillInEnv ? ` ${t('passkey removed env')}` : ''}`}
+            {status.kind === 'added' ? t('passkey saved', { name: status.name }) : t('passkey removed', { name: status.name })}
           </span>
         </p>
       ) : null}
@@ -240,38 +226,31 @@ export default function Passkeys() {
         </div>
       ) : null}
 
-      {envOnly ? null : (
-        <form method="post" name="passkey" className="form passkey-add" onSubmit={onAdd}>
-          <label className="field">
-            <span className="field-label">{t('passkey name')}</span>
-            <input
-              name="passkeyName"
-              type="text"
-              className="input"
-              maxLength={64}
-              autoComplete="off"
-              placeholder={t('passkey name placeholder')}
-            />
-          </label>
-          <div className="form-actions">
-            <button type="submit" className="btn btn-primary act-passkey-add" disabled={adding || !supported || list === null}>
-              <Icon name="passkey" size={18} />
-              <span>{adding ? t('loading') : t('add passkey')}</span>
-            </button>
-          </div>
-          {supported ? null : <p className="field-hint">{t('passkey unsupported')}</p>}
-        </form>
-      )}
+      <form method="post" name="passkey" className="form passkey-add" onSubmit={onAdd}>
+        <label className="field">
+          <span className="field-label">{t('passkey name')}</span>
+          <input
+            name="passkeyName"
+            type="text"
+            className="input"
+            maxLength={64}
+            autoComplete="off"
+            placeholder={t('passkey name placeholder')}
+          />
+        </label>
+        <div className="form-actions">
+          <button type="submit" className="btn btn-primary act-passkey-add" disabled={adding || !supported || list === null}>
+            <Icon name="passkey" size={18} />
+            <span>{adding ? t('loading') : t('add passkey')}</span>
+          </button>
+        </div>
+        {supported ? null : <p className="field-hint">{t('passkey unsupported')}</p>}
+      </form>
 
       {error ? (
         <p className="passkey-error" role="alert">
           {error}
         </p>
-      ) : null}
-
-      {data?.status === 'invalid' ? <p className="field-hint passkey-hint">{t('passkey env invalid')}</p> : null}
-      {!envOnly && list?.some((item) => item.inEnv) ? (
-        <p className="field-hint passkey-hint">{t('passkey env imported')}</p>
       ) : null}
     </section>
   );
