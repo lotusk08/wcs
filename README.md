@@ -32,7 +32,7 @@ sheets: the admin never opens a browser `alert`, `confirm` or `prompt`.
 
 | Path | What |
 | --- | --- |
-| `src/index.js` | The Worker: guards, routing, CORS, the sign-in limit, and the daily sweep (cron) |
+| `src/index.js` | The Worker: guards, routing, CORS, the sign-in limit, and the sweep of expired limits |
 | `src/ui.js` | The guards that answer before the API, the admin's HTML shell, `/admin.js`, the `/ui` redirects |
 | `src/comment.js`, `src/account.js` | `/api/comment`; `/api/token`, `/api/token/2fa`, `/api/user`, `/api/user/password`, `/api/verification`, `/api/db` |
 | `src/passkey.js`, `src/passkey-store.js` | `/api/passkey/*` and the `wl_Passkeys` table |
@@ -406,8 +406,9 @@ npm run deploy
 
 It applies new migrations to the remote D1 (`wrangler d1 migrations apply DB
 --remote`), then runs `wrangler deploy`. Settings set in the dashboard are
-kept (`keep_vars`). A cron trigger (04:17 UTC daily) clears expired sign-in
-counters and used passkey challenges from `wl_Limits`.
+kept (`keep_vars`). No cron trigger: each write request (sign-in, passkey,
+comment) clears expired sign-in counters and used passkey challenges from
+`wl_Limits` in the background, after answering.
 
 ## License
 

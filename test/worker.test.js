@@ -23,19 +23,23 @@ const READER = { email: 'reader@example.com', password: 'reader password', displ
 
 let worker;
 
-/** The Worker on a fresh local D1 (migrated, then `seed` SQL run on it, if any); stopped after the suite. */
+/**
+ * The Worker on a fresh local D1 (migrated, then `seed` SQL run on it, if any); stopped after the suite. Answers
+ * `query(sql)`: the rows of a statement run on that D1 from outside the Worker.
+ */
 function start({ seed } = {}) {
   let state;
 
+  const wrangler = (...args) =>
+    execFileSync(process.execPath, [path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'd1', ...args, '--local', '--persist-to', state], {
+      cwd: root,
+      env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+    });
+
   before(async () => {
     state = fs.mkdtempSync(path.join(os.tmpdir(), 'line-worker-'));
-
-    const wrangler = (...args) =>
-      execFileSync(process.execPath, [path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'd1', ...args, '--local', '--persist-to', state], {
-        cwd: root,
-        env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
-        stdio: 'ignore',
-      });
 
     wrangler('migrations', 'apply', 'DB');
     if (seed) {
@@ -58,6 +62,8 @@ function start({ seed } = {}) {
     await worker?.dispose();
     fs.rmSync(state, { recursive: true, force: true });
   });
+
+  return { query: (sql) => JSON.parse(wrangler('execute', 'DB', '--json', '--command', sql))[0].results };
 }
 
 /** One request to the Worker; a Referer from the blog unless `headers` says otherwise. */
@@ -84,7 +90,7 @@ async function call(target, { method = 'GET', body, token, ip = '198.51.100.1', 
 const signIn = async (user, ip) => (await call('/api/token', { method: 'POST', body: { email: user.email, password: user.password }, ip })).json;
 
 describe('the Worker', () => {
-  start();
+  const d1 = start();
 
   let adminToken;
   let readerToken;
@@ -280,6 +286,24 @@ describe('the Worker', () => {
     assert.deepEqual(summary.json.data, { enabled: false, rpID: 'localhost', passkeys: [] });
     assert.equal((await call('/api/passkey')).status, 401);
     assert.equal((await call('/api/passkey', { token: readerToken })).status, 403);
+  });
+
+  test('a write request clears expired limits afterwards, not live ones', async () => {
+    const keys = () => d1.query("SELECT key FROM wl_Limits WHERE key IN ('expired', 'live') ORDER BY key").map((row) => row.key);
+
+    d1.query(`INSERT INTO wl_Limits (key, count, reset) VALUES ('expired', 1, 1), ('live', 1, ${Date.now() + 3_600_000})`);
+    assert.deepEqual(keys(), ['expired', 'live']);
+    await call('/api/comment?path=/posts/hello/');
+    assert.deepEqual(keys(), ['expired', 'live']);
+    await call('/api/token', { method: 'POST', body: { email: READER.email, password: 'wrong' }, ip: '198.51.100.99' });
+
+    let left = keys();
+
+    for (let tries = 0; left.includes('expired') && tries < 20; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      left = keys();
+    }
+    assert.deepEqual(left, ['live']);
   });
 });
 

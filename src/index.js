@@ -230,13 +230,18 @@ async function handle(request, env, context) {
   return cors(request, response);
 }
 
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 export default {
   async fetch(request, env, context) {
-    return forMethod(request, await handle(request, env, context));
-  },
+    const response = forMethod(request, await handle(request, env, context));
 
-  // A daily sweep of expired sign-in counters and used passkey challenges.
-  async scheduled(_controller, env) {
-    await createLimits(env.DB).sweep();
+    // Requests that write (sign-ins, passkey challenges, comments) also clear expired sign-in counters and used
+    // passkey challenges from wl_Limits, after the answer: no cron trigger needed.
+    if (!READ_METHODS.has(request.method) && env.DB) {
+      context.waitUntil(createLimits(env.DB).sweep().catch((err) => console.error('[sweep]', err)));
+    }
+
+    return response;
   },
 };
