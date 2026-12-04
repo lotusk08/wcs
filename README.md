@@ -42,6 +42,7 @@ sheets: the admin never opens a browser `alert`, `confirm` or `prompt`.
 | `src/notify.js`, `src/template.js`, `src/locales.js` | Mail and push notifications, Waline's mail templates (a Nunjucks subset) and texts |
 | `src/avatar.js`, `src/ua.js`, `src/db.js`, `src/limits.js`, `src/config.js` | Avatars, user agents, D1 access, rate limits, settings |
 | `migrations/` | The D1 schema: Waline's tables, `wl_Passkeys` and `wl_Limits` |
+| `scripts/tidb-to-d1.js` | The old TiDB database, read directly over HTTPS, to SQL for D1 (through the script below) |
 | `scripts/waline-to-d1.js` | A Waline export (`waline.json`) to SQL for D1 |
 | `admin/` | The admin app (forked from `@waline/admin`); `admin/dist/admin.js` is committed and bundled into the Worker |
 
@@ -148,8 +149,10 @@ How it works (`src/passkey.js`, [`@simplewebauthn/server`](https://simplewebauth
 - The two public calls are rate limited per IP in D1: 30 option requests and
   10 sign-in attempts a minute.
 
-The `PASSKEYS` variable the Vercel server still read is not: passkeys added
-there have to be added again on the new server (Profile, **Add passkey**).
+Passkeys kept in TiDB's `wl_Passkeys` carry over when the data is pulled with
+`npm run import:tidb` (same columns, same relying party), and keep working.
+The admin's export does not include them: after an import from it, add them
+again (Profile, **Add passkey**). The `PASSKEYS` variable is no longer read.
 
 ## Conversations
 
@@ -241,9 +244,19 @@ Variables (the dashboard, Worker, Settings, Variables; `keep_vars` in
 
 ## Moving from Vercel
 
-1. **Export** the old database: on the old admin, **Migration**, **Export**.
-   It downloads `waline.json`: every comment, page counter and user,
-   password hashes and 2FA secrets included. Keep it private.
+1. **Pull** the old database straight from TiDB with the old server's Vercel
+   variables. It reads over HTTPS (TiDB Cloud Serverless's HTTP endpoint), so
+   port 4000 need not be open, and writes `waline.sql` (for D1) and
+   `waline.json` (a backup in Waline's export format, with the passkeys):
+
+   ```bash
+   TIDB_HOST=gateway01.ap-southeast-1.prod.aws.tidbcloud.com TIDB_USER=… TIDB_PASSWORD=… TIDB_DB=… npm run import:tidb
+   ```
+
+   Or, while the old admin works: **Migration**, **Export** downloads
+   `waline.json` (without passkeys), and `npm run import:waline -- waline.json`
+   turns it into `waline.sql`. Either file holds password hashes, 2FA secrets,
+   e-mail and IP addresses: keep them private (both names are git-ignored).
 2. **Create the database** and put its id in `wrangler.jsonc`
    (`d1_databases[0].database_id`):
 
@@ -251,9 +264,15 @@ Variables (the dashboard, Worker, Settings, Variables; `keep_vars` in
    npx wrangler d1 create line
    ```
 
-3. **Set the secrets**, `JWT_TOKEN` first (the old server's value, so the
-   admin stays signed in and the old reset links work), then SMTP and the
-   captcha, and the variables above in the dashboard:
+3. **Set the secrets**, `JWT_TOKEN` first, then SMTP and the captcha, and
+   the variables above in the dashboard. The old server's `JWT_TOKEN` keeps
+   the admin signed in; a new random value only signs it out once. If the old
+   server had none, it signed with `TIDB_PASSWORD`: do not reuse that, use a
+   new value.
+
+   ```bash
+   openssl rand -base64 32
+   ```
 
    ```bash
    npx wrangler secret put JWT_TOKEN
@@ -269,13 +288,9 @@ Variables (the dashboard, Worker, Settings, Variables; `keep_vars` in
    npm run deploy
    ```
 
-5. **Import** the export. The SQL empties `wl_Comment`, `wl_Counter` and
-   `wl_Users` first, so run it before the new server takes comments (or export
-   again and re-run it to catch up):
-
-   ```bash
-   npm run import:waline -- waline.json
-   ```
+5. **Import** `waline.sql`. It empties `wl_Comment`, `wl_Counter` and
+   `wl_Users` (and `wl_Passkeys`, when it has passkeys) first, so pull again
+   just before the switch to catch the latest comments, then run it:
 
    ```bash
    npx wrangler d1 execute line --remote --file waline.sql
@@ -285,10 +300,10 @@ Variables (the dashboard, Worker, Settings, Variables; `keep_vars` in
    become UTC `YYYY-MM-DD HH:MM:SS`; each comment's region comes from its IP
    (ip2region, as Waline showed it). Delete `waline.json` and `waline.sql`
    afterwards.
-6. **Check** <https://line.stevehoang.com/>: sign in with the old password and
-   code, add a passkey again (Profile), and post a test comment on the blog.
-7. **Remove the Vercel project** (and the TiDB cluster, once the new server
-   has run for a while).
+6. **Check** <https://line.stevehoang.com/>: sign in with the passkey, or the
+   old password and code, and post a test comment on the blog.
+7. **Remove the Vercel project**, and the TiDB cluster once the new server has
+   run for a while. Until then, change the TiDB password if it was ever shared.
 
 The Worker's CPU time per request is small except for password checks: a
 bcrypt `$2a$08$` hash takes about 50 ms, beyond the Workers Free plan's 10 ms
@@ -344,7 +359,7 @@ npm test
   `unstable_startWorker`) on a fresh local D1: the Referer check, CORS, sign-up,
   sign-in and its limit, comments through approval, the export, passkeys, and a
   Waline export imported with `scripts/waline-to-d1.js` (old password, old
-  token, ids, dates, regions).
+  token, ids, dates, regions, passkeys).
 
 `npm run fix` fixes what ESLint and Stylelint can. Husky runs `npm test`
 before each commit and commitlint checks the message (conventional commits).

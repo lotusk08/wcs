@@ -1,12 +1,14 @@
 // Turns the export from the old server (admin, Migration, Export: waline.json) into SQL for D1. Comments, page
 // counters and users carry over with their ids (so replies and sign-in tokens still match), password hashes and 2FA
 // secrets included; dates become UTC 'YYYY-MM-DD HH:MM:SS'. A comment's region (shown to the administrator) is looked
-// up from its IP with ip2region, as Waline did.
+// up from its IP with ip2region, as Waline did. Passkeys carry over too when the export has them (scripts/tidb-to-d1.js
+// reads them from TiDB; the admin's export does not include them).
 //
 //   npm run import:waline -- waline.json            writes waline.sql next to it
 //   npx wrangler d1 execute line --remote --file waline.sql
 //
-// The SQL first empties wl_Comment, wl_Counter and wl_Users: run it on the new database before it takes comments.
+// The SQL first empties wl_Comment, wl_Counter and wl_Users (and wl_Passkeys, when the export has passkeys): run it on
+// the new database before it takes comments.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,10 +17,13 @@ import ip2region from 'ip2region';
 
 import { COMMENT_COLUMNS, COUNTER_COLUMNS, USER_COLUMNS, datetime, timeOf } from '../src/db.js';
 
+const PASSKEY_COLUMNS = ['credential_id', 'public_key', 'user_id', 'name', 'transports', 'source', 'created_at', 'last_used_at', 'removed_at'];
 const TABLES = [
   { name: 'Comment', table: 'wl_Comment', columns: COMMENT_COLUMNS },
   { name: 'Counter', table: 'wl_Counter', columns: COUNTER_COLUMNS },
   { name: 'Users', table: 'wl_Users', columns: USER_COLUMNS },
+  // Only when the export has them; every column is text and required.
+  { name: 'Passkeys', table: 'wl_Passkeys', columns: PASSKEY_COLUMNS, optional: true },
 ];
 const DATES = new Set(['insertedAt', 'createdAt', 'updatedAt']);
 const INTEGERS = new Set(['user_id', 'pid', 'rid', 'sticky', 'like', 'time', ...Array.from({ length: 9 }, (_, i) => `reaction${i}`)]);
@@ -82,15 +87,16 @@ export function exportedTables(input) {
   return body.data;
 }
 
-/** SQL that replaces the three tables with the export's rows. `region(ip)` fills in a comment's region. */
+/** SQL that replaces the tables with the export's rows. `region(ip)` fills in a comment's region. */
 export function toSql(input, { region = () => '' } = {}) {
   const data = exportedTables(input);
-  const lines = ['-- From a Waline export: comments, page counters and users, with their ids.'];
+  const tables = TABLES.filter(({ name, optional }) => !optional || Array.isArray(data[name]));
+  const lines = ['-- From a Waline export: comments, page counters and users (and passkeys), with their ids.'];
   const counts = {};
 
-  for (const { table } of TABLES) lines.push(`DELETE FROM ${table};`);
+  for (const { table } of tables) lines.push(`DELETE FROM ${table};`);
 
-  for (const { name, table, columns } of TABLES) {
+  for (const { name, table, columns, optional } of tables) {
     const rows = Array.isArray(data[name]) ? data[name] : [];
 
     counts[name] = rows.length;
@@ -119,7 +125,7 @@ export function toSql(input, { region = () => '' } = {}) {
         else if (INTEGERS.has(column)) value = integer(value);
         else if (value !== null && value !== undefined && typeof value === 'object') value = JSON.stringify(value);
 
-        if ((value === null || value === undefined) && REQUIRED_TEXT.has(column)) value = '';
+        if ((value === null || value === undefined) && (optional || REQUIRED_TEXT.has(column))) value = '';
         if ((value === null || value === undefined) && name === 'Counter' && column === 'url') value = '';
         out.push(value);
       }
@@ -143,6 +149,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const { sql, counts } = toSql(JSON.parse(fs.readFileSync(source, 'utf8')), { region: regionLookup() });
 
   fs.writeFileSync(out, sql);
-  console.error(`${out}: ${counts.Comment} comments, ${counts.Counter} counters, ${counts.Users} users.`);
+  console.error(`${out}: ${counts.Comment} comments, ${counts.Counter} counters, ${counts.Users} users${counts.Passkeys === undefined ? '' : `, ${counts.Passkeys} passkeys`}.`);
   console.error(`Next: npx wrangler d1 execute line --remote --file ${out}`);
 }

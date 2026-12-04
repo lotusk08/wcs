@@ -305,6 +305,11 @@ describe('a Waline export, imported', () => {
           { objectId: 60001, user_id: null, comment: 'Buy now', ip: '8.8.8.8', mail: 'spam@example.com', nick: 'Spam', status: 'spam', url: '/posts/hello/', ...stamp('2024-05-07 00:00:00') },
         ],
         Counter: [{ objectId: 1, time: 42, reaction0: 1, url: '/posts/hello/', createdAt: '2024-05-06T07:08:09.000Z', updatedAt: '2024-05-06T07:08:09.000Z' }],
+        // Not in the admin's export: scripts/tidb-to-d1.js reads it from TiDB, in the same columns as D1's.
+        Passkeys: [
+          { objectId: 1, credential_id: 'AbCdEfGhIjKlMnOpQrStUvWxYz0', public_key: 'pQECAyYgASFYIA', user_id: '7', name: 'iPhone', transports: 'internal,hybrid', source: 'app', created_at: '2026-09-26T09:40:19.673Z', last_used_at: '2026-11-18T14:32:57.049Z', removed_at: '' },
+          { objectId: 2, credential_id: 'Removed0000000000000000000', public_key: '', user_id: '7', name: 'Old', transports: '', source: 'app', created_at: '2026-01-01T00:00:00.000Z', last_used_at: null, removed_at: '2026-02-01T00:00:00.000Z' },
+        ],
       },
     },
   };
@@ -345,5 +350,11 @@ describe('a Waline export, imported', () => {
     assert.equal(data.data.find(({ objectId }) => objectId === 30001).addr, region);
     assert.equal((await call('/api/comment', { method: 'POST', token, body: { url: '/posts/hello/', comment: 'New' } })).json.data.objectId, 60002);
     assert.equal((await call('/api/db', { token })).json.data.data.Counter[0].time, 42);
+  });
+
+  test('passkeys pulled from TiDB are listed as before', async () => {
+    const { passkeys } = (await call('/api/passkey', { token })).json.data;
+
+    assert.deepEqual(passkeys, [{ id: 'AbCdEfGhIjKlMnOpQrStUvWxYz0', name: 'iPhone', createdAt: '2026-09-26T09:40:19.673Z', lastUsedAt: '2026-11-18T14:32:57.049Z', transports: ['internal', 'hybrid'], mine: true }]);
   });
 });

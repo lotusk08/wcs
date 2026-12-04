@@ -4,3 +4,6 @@ node_modules/
 .wrangler/
 .dev.vars*
 !.dev.vars.example
+# The old data pulled for D1 (password hashes, 2FA secrets): never committed.
+/waline.json
+/waline.sql
