@@ -19,7 +19,7 @@ import {
   passkeySupported,
   startAuthentication,
 } from '../../utils/passkey.js';
-import { SITE_NAME, safePath } from '../../utils/site.js';
+import { SITE_TITLE, safePath } from '../../utils/site.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const CODE = /^\d{6}$/u;
@@ -505,9 +505,7 @@ export default function Login() {
     <Layout narrow>
       <section className="auth">
         <h1 className="page-title">{t('login')}</h1>
-        <p className="auth-lede">
-          {SITE_NAME} · {t('comments')}
-        </p>
+        <p className="auth-lede">{SITE_TITLE}</p>
 
         <Notice onClose={dismiss}>{error}</Notice>
 

@@ -5,7 +5,12 @@
   "compatibility_date": "2026-11-01",
   // node:crypto and Buffer for the passkey, sign-in and 2FA libraries.
   "compatibility_flags": ["nodejs_compat"],
-  "routes": [{ "pattern": "line.stevehoang.com", "custom_domain": true }],
+  "routes": [
+    { "pattern": "line.stevehoang.com", "custom_domain": true },
+    // The blog asks for its comments on its own address: no second connection, no preflight. Only this path; the rest
+    // of stevehoang.com stays the blog's.
+    { "pattern": "stevehoang.com/api/comment*", "zone_name": "stevehoang.com" }
+  ],
   // Off: the admin and passkeys only work on line.stevehoang.com (SECURE_DOMAINS, the passkeys' relying party).
   "workers_dev": false,
   "preview_urls": false,
@@ -18,8 +23,9 @@
       "migrations_dir": "migrations"
     }
   ],
-  // The admin bundle is served by the Worker itself (/admin.js), so it is part of the upload as text.
-  "rules": [{ "type": "Text", "globs": ["**/admin/dist/admin.js"], "fallthrough": false }],
+  // The admin bundle (/admin.js) is a static file: Cloudflare serves it without running the Worker, cached as
+  // admin/dist/_headers says. The Worker only reads its hash (admin/dist/admin.json, not served) for the page.
+  "assets": { "directory": "./admin/dist" },
   // Variables set in the dashboard survive `wrangler deploy`. Secrets: `wrangler secret put NAME`.
   "keep_vars": true,
   "observability": { "enabled": true }

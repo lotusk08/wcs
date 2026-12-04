@@ -1,4 +1,4 @@
-// The admin app (its page and bundle), the old /ui addresses, and the guards that refuse what this server does not
+// The admin app's page, the old /ui addresses, and the guards that refuse what this server does not
 // offer before a request reaches the API.
 import crypto from 'node:crypto';
 
@@ -42,18 +42,6 @@ export const decode = (path) => {
   }
 };
 
-let bundle = { source: undefined, value: null };
-
-/** The admin bundle, with a short hash of it for the page's script URL and the ETag; null when it was not built. */
-function adminBundle(source) {
-  if (bundle.source !== source) {
-    const hash = source ? crypto.createHash('sha256').update(source).digest('hex').slice(0, 12) : '';
-
-    bundle = { source, value: source ? { body: source, hash, etag: `"${hash}"` } : null };
-  }
-
-  return bundle.value;
-}
 
 /** The controllers Waline would have routed `path` to, read every way its router could read it. */
 function walineControllers(rawPath, path) {
@@ -101,9 +89,10 @@ function csp(nonce) {
 function shell(ctx) {
   const { settings } = ctx;
   const name = settings.siteName || 'Steve Hoang';
-  const title = /^comments\b/iu.test(name) ? name : `Comments · ${name}`;
-  const loaded = adminBundle(ctx.bundle);
-  const src = loaded ? `/admin.js?v=${loaded.hash}` : '/admin.js';
+  // As the admin app titles itself: "Line · <site>", without repeating a name that already starts so.
+  const title = `Line · ${name.replace(/^(?:line|comments)\b\s*[·|:\-–—]?\s*/iu, '') || 'Steve Hoang'}`;
+  // Cloudflare serves /admin.js (static assets); the hash in the URL makes a new build a new address.
+  const src = ctx.adminHash ? `/admin.js?v=${ctx.adminHash}` : '/admin.js';
   const nonce = crypto.randomBytes(16).toString('base64');
   const globals = {
     SITE_URL: settings.siteUrl,
@@ -138,24 +127,6 @@ ${lines.join('\n')}
   );
 }
 
-function asset(request, params, source) {
-  const loaded = adminBundle(source);
-
-  if (!loaded) return text(503, 'Admin bundle is not built.\n', { 'cache-control': 'no-store' });
-
-  const headers = {
-    'content-type': 'text/javascript; charset=utf-8',
-    'cache-control': params.get('v') === loaded.hash ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
-    etag: loaded.etag,
-    'x-content-type-options': 'nosniff',
-  };
-  const match = (request.headers.get('if-none-match') || '')
-    .split(',')
-    .some((tag) => tag.trim().replace(/^W\//u, '') === loaded.etag || tag.trim() === '*');
-
-  return new Response(match ? null : loaded.body, { status: match ? 304 : 200, headers });
-}
-
 function redirect(path, query) {
   const target = path
     .slice(3)
@@ -172,9 +143,9 @@ function redirect(path, query) {
 const refuse = (status, errmsg, headers = {}) => new Response(JSON.stringify({ errno: status, errmsg }), { status, headers: { ...JSON_HEADERS, ...headers } });
 
 /**
- * What answers before the API: the guards, the admin's pages and bundle, the /ui redirects. Answers a Response, or
- * null to let the request through. `ctx` has request, url, rawPath, env, settings and bundle (the admin bundle's
- * text); `signedIn()` answers the token's user id ('' for none).
+ * What answers before the API: the guards, the admin's pages, the /ui redirects. Answers a Response, or null to let
+ * the request through. `ctx` has request, url, rawPath, env, settings and adminHash (the admin bundle's, for its URL);
+ * `signedIn()` answers the token's user id ('' for none).
  */
 export function guard(ctx, signedIn) {
   const { request, url, rawPath } = ctx;
@@ -217,7 +188,6 @@ export function guard(ctx, signedIn) {
   }
 
   if (method === 'GET' || method === 'HEAD') {
-    if (path === '/admin.js') return asset(request, params, ctx.bundle);
     if (REGISTER_ROUTE.test(path)) return new Response(null, { status: 302, headers: { location: `/login${query ? `?${query}` : ''}`, 'cache-control': 'no-cache' } });
     if (UI_ROUTE.test(path)) return shell(ctx);
     if (path === '/robots.txt') return text(200, 'User-agent: *\nDisallow: /\n', { 'cache-control': 'public, max-age=86400' });

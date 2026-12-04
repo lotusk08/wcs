@@ -2,11 +2,12 @@ const trimSlash = (value) => String(value).replace(/\/+$/u, '');
 
 export const SITE_URL = trimSlash(window.SITE_URL || 'https://stevehoang.com');
 
-const COMMENTS_PREFIX = /^comments\b\s*[·|:\-–—]?\s*/iu;
+// A site name that already starts with the app's name (or the old "Comments") is not prefixed again.
+const APP_PREFIX = /^(?:line|comments)\b\s*[·|:\-–—]?\s*/iu;
 
-export const SITE_NAME = String(window.SITE_NAME || 'Steve Hoang').replace(COMMENTS_PREFIX, '') || 'Steve Hoang';
+export const SITE_NAME = String(window.SITE_NAME || 'Steve Hoang').replace(APP_PREFIX, '') || 'Steve Hoang';
 
-export const SITE_TITLE = `Comments · ${SITE_NAME}`;
+export const SITE_TITLE = `Line · ${SITE_NAME}`;
 
 export const API_BASE = (() => {
   const base = window.serverURL || `${location.origin}/api/`;

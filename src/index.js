@@ -1,6 +1,6 @@
-// line.stevehoang.com: the comment server for stevehoang.com, as a Cloudflare Worker with D1. It answers the API
+// Line, the comment server for stevehoang.com, as a Cloudflare Worker with D1. It answers the API
 // Waline's client and the admin app call, in Waline's formats, and serves the admin app.
-import bundle from '../admin/dist/admin.js';
+import admin from '../admin/dist/admin.json';
 
 import { exportDb, get2fa, getToken, post2fa, postToken, putUser, register, resetPassword, verify } from './account.js';
 import { verifyToken } from './auth.js';
@@ -16,6 +16,7 @@ import { USER_ID, decode, guard } from './ui.js';
 
 const LOGIN_LIMIT = 10;
 const LOGIN_WINDOW = 15 * 60 * 1000;
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CORS_METHODS = 'GET,HEAD,PUT,POST,DELETE,PATCH';
 
 // Waline's REST controllers: an action per method (POST ?method=put is PUT); a missing one is Waline's 404.
@@ -178,14 +179,17 @@ async function signIn(ctx, run) {
 async function handle(request, env, context) {
   const url = new URL(request.url);
   const settings = settingsOf(env);
-  const db = createDb(env.DB);
+  // A reader's GET (no sign-in) may be answered by the D1 replica nearest them; a write in it still goes to the primary.
+  // Signed-in requests read the primary, so the administrator always sees the latest.
+  const reader = READS.has(request.method) && !request.headers.has('authorization') && !url.searchParams.has('state');
+  const db = createDb(reader && env.DB.withSession ? env.DB.withSession('first-unconstrained') : env.DB);
   const ctx = {
     request,
     env,
     settings,
     db,
     url,
-    bundle,
+    adminHash: admin.hash,
     rawPath: url.pathname,
     path: decode(url.pathname) ?? url.pathname,
     query: queryOf(url.searchParams),
@@ -230,15 +234,13 @@ async function handle(request, env, context) {
   return cors(request, response);
 }
 
-const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
 export default {
   async fetch(request, env, context) {
     const response = forMethod(request, await handle(request, env, context));
 
     // Requests that write (sign-ins, passkey challenges, comments) also clear expired sign-in counters and used
     // passkey challenges from wl_Limits, after the answer: no cron trigger needed.
-    if (!READ_METHODS.has(request.method) && env.DB) {
+    if (!READS.has(request.method) && env.DB) {
       context.waitUntil(createLimits(env.DB).sweep().catch((err) => console.error('[sweep]', err)));
     }
 

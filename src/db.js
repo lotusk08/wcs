@@ -46,14 +46,28 @@ export function createDb(d1) {
   const all = async (sql, params = []) => (await d1.prepare(sql).bind(...params).all()).results;
   const first = async (sql, params = []) => d1.prepare(sql).bind(...params).first();
 
-  async function select(table, conditions = [], { field, order, limit, offset } = {}) {
+  /** A SELECT not yet run: for select() now, for batch() with others, or as a subquery (`column`: that one only). */
+  function query(table, conditions = [], { field, column, order, limit, offset } = {}) {
     const { sql, params } = where(conditions);
-    let query = `SELECT ${fields(field)} FROM ${q(table)}${sql}`;
+    let text = `SELECT ${column ? q(column) : fields(field)} FROM ${q(table)}${sql}`;
 
-    if (order) query += ` ORDER BY ${order}`;
-    if (limit !== undefined || offset) query += ` LIMIT ${Math.max(0, Math.trunc(limit ?? -1))} OFFSET ${Math.max(0, Math.trunc(offset ?? 0))}`;
+    if (order) text += ` ORDER BY ${order}`;
+    if (limit !== undefined || offset) text += ` LIMIT ${Math.max(0, Math.trunc(limit ?? -1))} OFFSET ${Math.max(0, Math.trunc(offset ?? 0))}`;
 
-    return (await all(query, params)).map(toObject);
+    return { sql: text, params, rows: (rows) => rows.map(toObject) };
+  }
+
+  async function select(table, conditions, options) {
+    const { sql, params, rows } = query(table, conditions, options);
+
+    return rows(await all(sql, params));
+  }
+
+  /** Several statements in one round trip to D1, run in order; answers each one's rows. */
+  async function batch(queries) {
+    const results = await d1.batch(queries.map(({ sql, params = [] }) => d1.prepare(sql).bind(...params)));
+
+    return results.map(({ results: rows }, i) => (queries[i].rows ? queries[i].rows(rows) : rows));
   }
 
   async function count(table, conditions = []) {
@@ -99,15 +113,16 @@ export function createDb(d1) {
   }
 
   return {
-    d1,
-    select,
-    count,
-    groupCount,
-    insert,
-    update,
-    remove,
+    batch,
     comments: {
+      query: (conditions, options) => query(TABLES.comment, conditions, options),
       select: (conditions, options) => select(TABLES.comment, conditions, options),
+      /** How many comments match, and how many of them start a thread. */
+      totals: (conditions) => {
+        const { sql, params } = where(conditions);
+
+        return { sql: `SELECT COUNT(*) AS count, COALESCE(SUM("rid" IS NULL), 0) AS roots FROM ${q(TABLES.comment)}${sql}`, params };
+      },
       count: (conditions) => count(TABLES.comment, conditions),
       groupCount: (conditions, group) => groupCount(TABLES.comment, conditions, group),
       insert: (data) => insert(TABLES.comment, COMMENT_COLUMNS, data),
@@ -117,6 +132,7 @@ export function createDb(d1) {
       raw: async (id) => first(`SELECT * FROM ${q(TABLES.comment)} WHERE "id" = ?`, [id]),
     },
     users: {
+      query: (conditions, options) => query(TABLES.users, conditions, options),
       select: (conditions, options) => select(TABLES.users, conditions, options),
       count: (conditions) => count(TABLES.users, conditions),
       insert: (data) => insert(TABLES.users, USER_COLUMNS, data),

@@ -86,21 +86,28 @@ async function list(ctx) {
   const root = [...base, ['"rid" IS NULL']];
   const [sortField, direction] = sortBy.split('_');
   const dir = direction === 'desc' ? 'DESC' : 'ASC';
-  const [count, rootCount] = await Promise.all([ctx.db.comments.count(base), ctx.db.comments.count(root)]);
-  const roots = await ctx.db.comments.select(root, {
-    field: PUBLIC_FIELDS,
+  const shown = {
     order: `"sticky" DESC, "${sortField}" ${dir}, "id" ${dir}`,
     limit: pageSize,
     offset: Math.max((page - 1) * pageSize, 0),
-  });
-  const ids = roots.map(({ objectId }) => objectId);
-  // Waline read the replies ordered by the sort field when it sorts descending and in storage order otherwise, then
-  // reversed them.
-  const children = ids.length
-    ? await ctx.db.comments.select([...base, inList('rid', ids)], { field: PUBLIC_FIELDS, order: direction === 'desc' ? `"${sortField}" DESC` : '"id" ASC' })
-    : [];
+  };
+  const ids = ctx.db.comments.query(root, { column: 'id', ...shown });
+  const authors = ctx.db.comments.query(base, { column: 'user_id' });
+  // One round trip to D1: the counts, the page's threads, their replies and the accounts that wrote on the page. Waline
+  // read the replies ordered by the sort field when it sorts descending and in storage order otherwise, then reversed
+  // them.
+  const [[totals], roots, children, users] = await ctx.db.batch([
+    ctx.db.comments.totals(base),
+    ctx.db.comments.query(root, { field: PUBLIC_FIELDS, ...shown }),
+    ctx.db.comments.query([...base, [`"rid" IN (${ids.sql})`, ...ids.params]], {
+      field: PUBLIC_FIELDS,
+      order: direction === 'desc' ? `"${sortField}" DESC` : '"id" ASC',
+    }),
+    ctx.db.users.query([[`"id" IN (${authors.sql})`, ...authors.params]], { field: USER_FIELDS }),
+  ]);
+  const count = totals.count;
+  const rootCount = totals.roots;
   const comments = [...roots, ...children];
-  const users = await usersOf(ctx, comments);
 
   if (Array.isArray(ctx.settings.levels)) {
     const userIds = [...new Set(comments.map(({ user_id: id }) => id).filter(Boolean))];

@@ -18,7 +18,7 @@ export default function Migration() {
     try {
       const data = await request('db');
 
-      download(JSON.stringify(data, null, '\t'), 'waline.json', 'application/javascript');
+      download(JSON.stringify(data, null, '\t'), 'line.json', 'application/json');
     } catch (err) {
       setExportNotice({ tone: 'error', text: t('export failed', { message: err?.message || t('request failed') }) });
     } finally {
@@ -34,7 +34,7 @@ export default function Migration() {
           <Notice tone={exportNotice?.tone} onClose={() => setExportNotice(null)}>
             {exportNotice?.text}
           </Notice>
-          <p className="muted">waline.json</p>
+          <p className="muted">line.json</p>
           <button className="btn btn-primary" type="button" onClick={exportDB} disabled={exportLoading}>
             {exportLoading ? t('exporting') : t('export')}
           </button>

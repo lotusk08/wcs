@@ -1,7 +1,8 @@
-# line.stevehoang.com
+# Line
 
-The comment server for [stevehoang.com](https://stevehoang.com), a
-Cloudflare Worker with a D1 database at <https://line.stevehoang.com>.
+Line, the comment server for [stevehoang.com](https://stevehoang.com): a
+Cloudflare Worker with a D1 database at <https://line.stevehoang.com>. The blog
+reaches its comments at `stevehoang.com/api/comment`, routed to the same Worker.
 
 It answers the API that [Waline](https://waline.js.org/)'s server answered, in
 Waline's request and response formats, so the blog and the admin work as they
@@ -33,18 +34,18 @@ sheets: the admin never opens a browser `alert`, `confirm` or `prompt`.
 | Path | What |
 | --- | --- |
 | `src/index.js` | The Worker: guards, routing, CORS, the sign-in limit, and the sweep of expired limits |
-| `src/ui.js` | The guards that answer before the API, the admin's HTML shell, `/admin.js`, the `/ui` redirects |
+| `src/ui.js` | The guards that answer before the API, the admin's HTML shell, the `/ui` redirects |
 | `src/comment.js`, `src/account.js` | `/api/comment`; `/api/token`, `/api/token/2fa`, `/api/user`, `/api/user/password`, `/api/verification`, `/api/db` |
 | `src/passkey.js`, `src/passkey-store.js` | `/api/passkey/*` and the `wl_Passkeys` table |
-| `src/auth.js` | Tokens (`jsonwebtoken`), passwords (phpass bcrypt), TOTP |
+| `src/auth.js` | Tokens (jsonwebtoken's HS256, with `node:crypto`), passwords (phpass bcrypt), TOTP |
 | `src/request.js`, `src/http.js` | Parameters, validation and answers in ThinkJS's shapes; captcha; the signed-in user |
-| `src/markdown.js`, `src/prism-languages.js` | Comment rendering (markdown-it, Prism, sanitize-html) |
+| `src/markdown.js`, `src/prism-languages.js` | Comment rendering (markdown-it, Prism for ~40 common languages, sanitize-html) |
 | `src/notify.js`, `src/template.js`, `src/locales.js` | Mail and push notifications, Waline's mail templates (a Nunjucks subset) and texts |
 | `src/avatar.js`, `src/ua.js`, `src/db.js`, `src/limits.js`, `src/config.js` | Avatars, user agents, D1 access, rate limits, settings |
 | `migrations/` | The D1 schema: Waline's tables, `wl_Passkeys` and `wl_Limits` |
 | `scripts/tidb-to-d1.js` | The old TiDB database, read directly over HTTPS, to SQL for D1 (through the script below) |
 | `scripts/waline-to-d1.js` | A Waline export (`waline.json`) to SQL for D1 |
-| `admin/` | The admin app (forked from `@waline/admin`); `admin/dist/admin.js` is committed and bundled into the Worker |
+| `admin/` | The admin app (forked from `@waline/admin`); `admin/dist` is committed and served as static files |
 
 ## Routes
 
@@ -52,7 +53,7 @@ sheets: the admin never opens a browser `alert`, `confirm` or `prompt`.
 | --- | --- | --- |
 | `/`, `/login`, `/forgot`, `/profile`, `/migration`, `/thread` (trailing slash and any query allowed) | GET, HEAD | The admin's HTML shell |
 | `/register` | GET, HEAD | 302 to `/login`, query kept. There is no sign-up page |
-| `/admin.js` | GET, HEAD | The admin bundle; immutable when `?v=` matches its hash, 5 minutes otherwise, ETag/304; 503 if it was not built |
+| `/admin.js` | GET, HEAD | The admin bundle, a static file Cloudflare serves without running the Worker; cached for good (the page asks for it as `?v=<hash>`) |
 | `/ui`, `/ui/*` | GET, HEAD | 301 to the same path without `/ui`, query kept, repeated slashes collapsed so `/ui//evil.com` stays on this host. Keeps old links (`/ui/login`, `/ui/profile?token=…`) working |
 | `/ui`, `/ui/*` | any other | 405 with `Allow: GET, HEAD` |
 | any other path starting `/ui` (`/uix`, `/ui.html`, …) | any | 404 |
@@ -99,8 +100,9 @@ The API keeps Waline's rules:
   an action a controller does not have, `404 Not Found`. `POST ?method=put`
   (and `get`, `delete`) is that method.
 - **Tokens** are `jsonwebtoken`'s `jwt.sign(userId, JWT_TOKEN)`, exactly
-  Waline's, so a token the old server issued still works if `JWT_TOKEN` is the
-  same.
+  Waline's (written out with `node:crypto`; the tests check it against
+  jsonwebtoken), so a token the old server issued still works if `JWT_TOKEN` is
+  the same.
 
 The shell sets `window.SITE_URL`, `SITE_NAME`, `recaptchaV3Key`,
 `turnstileKey`, `serverURL` (the request's own origin, then `/api/`) and
@@ -228,7 +230,7 @@ Variables (the dashboard, Worker, Settings, Variables; `keep_vars` in
 | `SENDER_NAME`, `SENDER_EMAIL` | `SMTP_USER` | The mails' sender |
 | `MAIL_SUBJECT`, `MAIL_TEMPLATE`, `MAIL_SUBJECT_ADMIN`, `MAIL_TEMPLATE_ADMIN` | Waline's | The reply and new-comment mails |
 | `DISABLE_AUTHOR_NOTIFY` | unset | Set, the owner is not told about new comments |
-| `SITE_NAME` | `Steve Hoang` in the admin, `Waline` in mails | The admin's title (`Comments · <SITE_NAME>` unless it starts with "Comments"), the passkeys' relying party name, and the mails |
+| `SITE_NAME` | `Steve Hoang` in the admin, `Line` in mails | The admin's title (`Line · <SITE_NAME>`, without repeating a leading "Line" or "Comments"), the passkeys' relying party name, and the mails |
 | `AVATAR_PROXY` | unset | A proxy every avatar goes through (`<proxy>?url=<avatar>`) |
 | `GRAVATAR_STR` | libravatar | The avatar template for an account with no profile avatar |
 | `IPQPS` | `60` | Seconds between two comments from one IP |
@@ -327,15 +329,18 @@ comments do not).
 ## Rebuilding the admin
 
 The admin lives in `admin/` (forked from `@waline/admin`) and builds to a
-single ES module, `admin/dist/admin.js`, which is committed and bundled into
-the Worker as text (`rules` in `wrangler.jsonc`).
+single ES module, `admin/dist/admin.js`, with its hash in `admin/dist/admin.json`
+and its caching in `admin/dist/_headers`. `admin/dist` is committed and uploaded
+as the Worker's static files (`assets` in `wrangler.jsonc`): Cloudflare serves
+`/admin.js` itself, and the Worker only reads the hash.
 
 ```bash
 npm run build:admin
 ```
 
 The shell's `?v=` hash changes with the file's contents, so a new bundle is
-picked up on the next deploy without cache trouble. Commit `admin/dist`
+picked up on the next deploy without cache trouble (`admin.json` is not served:
+`.assetsignore`). Commit `admin/dist`
 whenever `admin/` changes.
 
 ## Tests
@@ -369,7 +374,7 @@ server (below): `LOCAL_FRESH=1 npm run start:local`, then `npm run test:e2e`
 (`BASE` names another server, default `http://localhost:8360`; Playwright must
 be importable: `npm i --no-save playwright`, or
 `PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs`). Screenshots go to `E2E_OUT`
-(default `$TMPDIR/wcs-e2e`). The passkey checks use Chromium's virtual
+(default `$TMPDIR/line-e2e`). The passkey checks use Chromium's virtual
 authenticator.
 
 ## Running locally
@@ -409,6 +414,24 @@ It applies new migrations to the remote D1 (`wrangler d1 migrations apply DB
 kept (`keep_vars`). No cron trigger: each write request (sign-in, passkey,
 comment) clears expired sign-in counters and used passkey challenges from
 `wl_Limits` in the background, after answering.
+
+It answers on two addresses (`routes`): `line.stevehoang.com` (its custom
+domain: the admin, passkeys and the whole API) and `stevehoang.com/api/comment*`
+(a route on the blog's zone, so the blog reads and posts comments on its own
+address, without a second connection or a CORS preflight).
+
+**Reads.** A comment page is one round trip to D1 (counts, threads, replies and
+authors in one batch). The database has read replication on
+(`read_replication: auto`, set with the D1 API), and a reader's GET (no
+sign-in) uses a D1 session that any replica may answer
+(`withSession('first-unconstrained')`); signed-in requests, and every write,
+use the primary. To turn replication on for a new database:
+
+```bash
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/d1/database/$DATABASE_ID" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' \
+  -d '{"read_replication": {"mode": "auto"}}'
+```
 
 ## License
 

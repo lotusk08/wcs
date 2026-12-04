@@ -107,6 +107,8 @@ describe('the Worker', () => {
     assert.equal(bundle.status, 200);
     assert.equal(bundle.text, fs.readFileSync(path.join(root, 'admin', 'dist', 'admin.js'), 'utf8'));
     assert.equal(bundle.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(hash, JSON.parse(fs.readFileSync(path.join(root, 'admin', 'dist', 'admin.json'), 'utf8')).hash);
+    assert.equal((await call('/admin.json')).status, 404);
 
     const head = await call('/', { method: 'HEAD' });
 
@@ -380,5 +382,36 @@ describe('a Waline export, imported', () => {
     const { passkeys } = (await call('/api/passkey', { token })).json.data;
 
     assert.deepEqual(passkeys, [{ id: 'AbCdEfGhIjKlMnOpQrStUvWxYz0', name: 'iPhone', createdAt: '2026-09-26T09:40:19.673Z', lastUsedAt: '2026-11-18T14:32:57.049Z', transports: ['internal', 'hybrid'], mine: true }]);
+  });
+});
+
+describe('comment pages', () => {
+  const at = (minute) => `2025-01-01T00:${String(minute).padStart(2, '0')}:00.000Z`;
+  const row = (id, minute, extra = {}) => ({ objectId: id, comment: `#${id}`, nick: 'Reader', mail: 'reader@example.com', status: 'approved', url: '/posts/paged/', insertedAt: at(minute), createdAt: at(minute), updatedAt: at(minute), ...extra });
+  const Comment = [
+    row(101, 1),
+    row(102, 2, { sticky: 1 }),
+    row(103, 3),
+    row(104, 4, { status: 'waiting' }),
+    row(201, 5, { pid: 101, rid: 101 }),
+    row(202, 6, { pid: 201, rid: 101 }),
+    row(203, 7, { pid: 103, rid: 103 }),
+    row(204, 8, { pid: 103, rid: 103, status: 'spam' }),
+    row(301, 9, { url: '/posts/other/' }),
+  ];
+
+  start({ seed: toSql({ type: 'waline', data: { Comment, Counter: [], Users: [] } }).sql });
+
+  const page = async (query) => (await call(`/api/comment?path=/posts/paged/&pageSize=2&${query}`)).json.data;
+  const shape = (data) => data.data.map((cmt) => [cmt.objectId, cmt.children.map((child) => child.objectId)]);
+
+  test('sticky threads first, then by date; replies newest last; hidden ones left out', async () => {
+    const first = await page('page=1&sortBy=insertedAt_desc');
+
+    assert.deepEqual({ page: first.page, totalPages: first.totalPages, count: first.count }, { page: 1, totalPages: 2, count: 6 });
+    assert.deepEqual(shape(first), [[102, []], [103, [203]]]);
+    assert.deepEqual(shape(await page('page=2&sortBy=insertedAt_desc')), [[101, [201, 202]]]);
+    assert.deepEqual(shape(await page('page=1&sortBy=insertedAt_asc')), [[102, []], [101, [202, 201]]]);
+    assert.deepEqual(shape(await page('page=3&sortBy=insertedAt_desc')), []);
   });
 });

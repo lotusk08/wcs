@@ -21,14 +21,14 @@ import { userAgent } from '../src/ua.js';
 import { guard } from '../src/ui.js';
 
 const KEY = 'test-jwt-key';
-const BUNDLE = 'console.log("admin");\n';
+const HASH = '0123456789ab';
 const tokenFor = (id, key = KEY) => jwt.sign(String(id), key);
 
 /** What src/index.js hands guard(): the request, its URL, the raw path and settings; null means it passes. */
-async function call({ method = 'GET', path = '/', headers = {}, env = {}, bundle = BUNDLE, origin = 'https://line.stevehoang.com' } = {}) {
+async function call({ method = 'GET', path = '/', headers = {}, env = {}, adminHash = HASH, origin = 'https://line.stevehoang.com' } = {}) {
   const request = new Request(`${origin}${path}`, { method, headers });
   const url = new URL(request.url);
-  const ctx = { request, url, rawPath: url.pathname, env, settings: settings({ JWT_TOKEN: KEY, ...env }), bundle };
+  const ctx = { request, url, rawPath: url.pathname, env, settings: settings({ JWT_TOKEN: KEY, ...env }), adminHash };
   const signedIn = () => verifyToken(url.searchParams.get('state') || (request.headers.get('authorization') || '').replace(/^Bearer /u, ''), KEY);
   const response = guard(ctx, signedIn);
 
@@ -88,7 +88,7 @@ describe('admin pages', () => {
         }
         assert.match(res.body, /^<!doctype html>/u);
         assert.match(res.body, /<meta name="robots" content="noindex, nofollow">/u);
-        assert.match(res.body, /<title>Comments · Steve Hoang<\/title>/u);
+        assert.match(res.body, /<title>Line · Steve Hoang<\/title>/u);
         assert.match(res.body, /<script type="module" src="\/admin\.js\?v=[0-9a-f]{12}"><\/script>/u);
         assert.deepEqual(globalNames(res.body), ['SITE_URL', 'SITE_NAME', 'recaptchaV3Key', 'turnstileKey', 'serverURL', 'AVATAR_PROXY']);
         assert.equal(globalOf(res.body, 'SITE_URL'), 'https://stevehoang.com');
@@ -141,7 +141,7 @@ describe('admin pages', () => {
     assert.ok(!res.body.includes('<b>'));
     assert.ok(!res.body.includes(' '));
     assert.ok(!res.body.includes(' '));
-    assert.match(res.body, /<title>Comments · &lt;\/script&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;&amp;/u);
+    assert.match(res.body, /<title>Line · &lt;\/script&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;&amp;/u);
     assert.equal(globalOf(res.body, 'SITE_NAME'), evil);
     assert.equal(globalOf(res.body, 'recaptchaV3Key'), evil);
     assert.equal(globalOf(res.body, 'turnstileKey'), 'tk');
@@ -154,8 +154,8 @@ describe('admin pages', () => {
     }
   });
 
-  test('a site name that already says Comments is not prefixed again', async () => {
-    for (const [name, title] of [['Comments · Steve Hoang', 'Comments · Steve Hoang'], ['comments', 'comments'], ['Commentsville', 'Comments · Commentsville']]) {
+  test("a site name that already starts with the app's name is not prefixed again", async () => {
+    for (const [name, title] of [['Line · Steve Hoang', 'Line · Steve Hoang'], ['Comments · Steve Hoang', 'Line · Steve Hoang'], ['comments', 'Line · Steve Hoang'], ['Lines', 'Line · Lines'], ['Commentsville', 'Line · Commentsville']]) {
       const res = await call({ env: { SITE_NAME: name } });
 
       assert.ok(res.body.includes(`<title>${title}</title>`), name);
@@ -202,49 +202,13 @@ describe('admin pages', () => {
 });
 
 describe('admin bundle', () => {
-  test('a matching hash is cached for good, anything else briefly', async () => {
-    const hash = hashOf((await call()).body);
-    const res = await call({ path: `/admin.js?v=${hash}` });
-
-    assert.equal(res.status, 200);
-    assert.equal(res.body, BUNDLE);
-    assert.equal(res.headers.get('content-type'), 'text/javascript; charset=utf-8');
-    assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable');
-    assert.equal(res.headers.get('etag'), `"${hash}"`);
-    assert.equal(res.headers.get('content-security-policy'), null);
-    for (const path of ['/admin.js', '/admin.js?v=stale']) assert.equal((await call({ path })).headers.get('cache-control'), 'public, max-age=300');
+  test('the page loads it by the hash of the build', async () => {
+    assert.equal(hashOf((await call()).body), HASH);
+    assert.match((await call({ adminHash: '' })).body, /src="\/admin\.js"/u);
   });
 
-  test('If-None-Match answers 304', async () => {
-    const etag = (await call({ path: '/admin.js' })).headers.get('etag');
-
-    for (const tag of [etag, `W/${etag}`, `"other", ${etag}`, '*']) {
-      const res = await call({ path: '/admin.js', headers: { 'if-none-match': tag } });
-
-      assert.equal(res.status, 304, tag);
-      assert.equal(res.body, '');
-      assert.equal(res.headers.get('etag'), etag);
-    }
-    assert.equal((await call({ path: '/admin.js', headers: { 'if-none-match': '"nope"' } })).status, 200);
-  });
-
-  test('HEAD has no body', async () => {
-    const res = await call({ method: 'HEAD', path: '/admin.js' });
-
-    assert.equal(res.status, 200);
-    assert.equal(res.body, '');
-  });
-
-  test('without a built bundle /admin.js is 503 and the page still renders', async () => {
-    const res = await call({ path: '/admin.js', bundle: '' });
-
-    assert.equal(res.status, 503);
-    assert.match(res.headers.get('content-type'), /^text\/plain/u);
-
-    const page = await call({ bundle: '' });
-
-    assert.equal(page.status, 200);
-    assert.match(page.body, /src="\/admin\.js"/u);
+  test('the Worker leaves /admin.js to the static files (a 404 if it gets there)', async () => {
+    assert.equal(await call({ path: `/admin.js?v=${HASH}` }), null);
   });
 });
 
@@ -483,6 +447,19 @@ describe('sign-in', () => {
     assert.equal(verifyToken(jwt.sign({ id: '1' }, KEY), KEY), '');
     assert.equal(verifyToken('', KEY), '');
     assert.equal(verifyToken(token, ''), '');
+
+    for (const id of ['7', '30002', 'Ünïcødé', 'x'.repeat(300)]) {
+      assert.equal(signToken(id, KEY), jwt.sign(id, KEY), id);
+      assert.equal(verifyToken(jwt.sign(id, KEY), KEY), id);
+    }
+
+    const [head, , signature] = token.split('.');
+    const unsigned = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from('1').toString('base64url')}.`;
+
+    assert.equal(verifyToken(`${head}.${Buffer.from('2').toString('base64url')}.${signature}`, KEY), '');
+    assert.equal(verifyToken(unsigned, KEY), '');
+    assert.equal(verifyToken(jwt.sign('1', KEY, { algorithm: 'HS512' }), KEY), '');
+    for (const bad of [`${token}.x`, token.replaceAll('.', ''), `${token} `, 'a.b.c']) assert.equal(verifyToken(bad, KEY), '', bad);
   });
 
   test("passwords are phpass bcrypt, and Waline's hashes still check", () => {

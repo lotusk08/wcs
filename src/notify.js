@@ -154,7 +154,7 @@ const CHANNELS = {
               {
                 title: heading,
                 thumb_media_id: `${parts[4]}`,
-                author: 'Waline Comment',
+                author: 'Line',
                 content_source_url: `${data.site.postUrl}`,
                 content: desp.replaceAll('\n', '<br/>'),
                 digest: desp,

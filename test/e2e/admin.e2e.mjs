@@ -9,7 +9,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const speakeasy = createRequire(import.meta.url)('speakeasy');
 
 const BASE = process.env.BASE || 'http://localhost:8360';
-const OUT = process.env.E2E_OUT || path.join(os.tmpdir(), 'wcs-e2e');
+const OUT = process.env.E2E_OUT || path.join(os.tmpdir(), 'line-e2e');
 
 fs.mkdirSync(OUT, { recursive: true });
 const results = [];
@@ -146,7 +146,7 @@ const GUEST = { nick: 'Guest', email: 'guest@example.com', password: 'Guest-pass
   }
   const usersPage = await fetch(`${BASE}/user`);
   check(1, "/user is no longer an admin page: the server refuses Waline's user list there", usersPage.status === 404 && (await usersPage.json()).errmsg === 'The user list is disabled.', String(usersPage.status));
-  check(1, 'document title', (await page.title()) === 'Comments · Steve Hoang', await page.title());
+  check(1, 'document title', (await page.title()) === 'Line · Steve Hoang', await page.title());
   await page.evaluate(() => { history.pushState({}, '', '/nope/deep'); dispatchEvent(new PopStateEvent('popstate')); });
   await sleep(200);
   check(1, 'unknown client route shows 404 view', (await h1(page)) === '404', `${await loc(page)} ${await h1(page)}`);
@@ -749,7 +749,7 @@ const HOSTILE = [
   const file = `${OUT}/export.json`;
   await download.saveAs(file);
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  check(5, 'export downloads waline JSON', data.type === 'waline' && data.data.Comment.length > 0 && data.data.Users.length === 2, `${download.suggestedFilename()} comments=${data.data.Comment?.length}`);
+  check(5, 'export downloads line.json in Waline\'s format', download.suggestedFilename() === 'line.json' && data.type === 'waline' && data.data.Comment.length > 0 && data.data.Users.length === 2, `${download.suggestedFilename()} comments=${data.data.Comment?.length}`);
   check(5, 'the migration page offers export only: no import button and no file input', (await page.locator('button', { hasText: /import/iu }).count()) === 0 && (await page.locator('input[type=file]').count()) === 0 && (await page.locator('.migration .panel').count()) === 1);
   await page.setViewportSize({ width: 390, height: 800 });
   await page.screenshot({ path: `${OUT}/migration-390.png`, fullPage: true });

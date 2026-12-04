@@ -1,22 +1,45 @@
 // Sign-in primitives, compatible with what Waline stored and issued: tokens are jsonwebtoken's
-// jwt.sign(objectId, JWT_TOKEN) (HS256, the id as the payload), passwords phpass's bcrypt ($2a$08$), and 2FA is
-// speakeasy's TOTP (RFC 6238: base32 secret, SHA-1, 6 digits, 30 s steps, two steps either way), written out here
-// because speakeasy's base32 decoder hands node:crypto an Array on Workers.
+// jwt.sign(objectId, JWT_TOKEN) (HS256, the id as the payload), written out with node:crypto to spare the Worker the
+// library; passwords are phpass's bcrypt ($2a$08$); 2FA is speakeasy's TOTP (RFC 6238: base32 secret, SHA-1, 6 digits,
+// 30 s steps, two steps either way), written out here because speakeasy's base32 decoder hands node:crypto an Array on
+// Workers.
 import crypto from 'node:crypto';
 
-import jwt from 'jsonwebtoken';
 import phpass from 'phpass';
 
 const SALT_ALPHABET = './ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-export const signToken = (userId, key) => jwt.sign(String(userId), key);
+// jsonwebtoken's header for a text payload: no "typ".
+const TOKEN_HEADER = Buffer.from('{"alg":"HS256"}').toString('base64url');
+const mac = (data, key) => crypto.createHmac('sha256', key).update(data).digest('base64url');
+const decoded = (part) => Buffer.from(part, 'base64url').toString('utf8');
 
-/** The user id a token was signed for, or '' when the token is not one this key signed. */
+/** jsonwebtoken's jwt.sign(String(userId), key), byte for byte. */
+export function signToken(userId, key) {
+  const body = `${TOKEN_HEADER}.${Buffer.from(String(userId)).toString('base64url')}`;
+
+  return `${body}.${mac(body, key)}`;
+}
+
+/** The user id a token was signed for (HS256 with `key`), or '' when the token is not one this key signed. */
 export function verifyToken(token, key) {
-  if (!token || !key) return '';
+  const parts = String(token || '').split('.');
+
+  if (!key || parts.length !== 3 || parts.some((part) => !/^[\w-]+$/u.test(part))) return '';
+
+  const [head, payload, signature] = parts;
+  const expected = Buffer.from(mac(`${head}.${payload}`, key));
+  const given = Buffer.from(signature);
+
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return '';
 
   try {
-    const id = jwt.verify(token, key);
+    const header = JSON.parse(decoded(head));
+
+    if (header?.alg !== 'HS256') return '';
+
+    // As jsonwebtoken: a "JWT"-typed payload is JSON (claims, unless it is a string); otherwise it is the text itself.
+    const id = header.typ?.toLowerCase?.() === 'jwt' ? JSON.parse(decoded(payload)) : decoded(payload);
 
     return typeof id === 'string' ? id : '';
   } catch {

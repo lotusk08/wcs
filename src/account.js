@@ -106,7 +106,7 @@ export async function resetPassword(ctx) {
 
   await sendMail(ctx.env, {
     to: user.email,
-    subject: locale(ctx.lang, '[{{name | safe}}] Reset Password', { name: ctx.settings.siteName || 'Waline' }),
+    subject: locale(ctx.lang, '[{{name | safe}}] Reset Password', { name: ctx.settings.siteName || 'Line' }),
     html: locale(ctx.lang, 'Please click <a href="{{url}}">{{url}}</a> to login and change your password as soon as possible!', { url }),
   });
 
@@ -145,7 +145,7 @@ export async function register(ctx) {
 
     await sendMail(ctx.env, {
       to: row.email,
-      subject: locale(ctx.lang, '[{{name | safe}}] Registration Confirm Mail', { name: ctx.settings.siteName || 'Waline' }),
+      subject: locale(ctx.lang, '[{{name | safe}}] Registration Confirm Mail', { name: ctx.settings.siteName || 'Line' }),
       html: locale(
         ctx.lang,
         'Please click <a href="{{url}}">{{url}}<a/> to confirm registration, the link is valid for 1 hour. If you are not registering, please ignore this email.',
