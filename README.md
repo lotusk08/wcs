@@ -216,6 +216,7 @@ Secrets (`npx wrangler secret put NAME`; never committed):
 | Secret | What |
 | --- | --- |
 | `JWT_TOKEN` | Signs sign-in tokens and passkey challenges. **Required.** Use the old server's value to keep sign-ins: its `JWT_TOKEN`, or `TIDB_PASSWORD` if it had none (Waline fell back to it) |
+| `HUB_SECRET` | Lets IO, the owner's hub, read `GET /api/hub/summary` (comment counts by status, by day and by page; no name, address or text) with a one-minute service ticket. IO holds the same value as `HUB_SECRET_LINE`; `scripts/hub-secrets.sh` in IO sets both. Unset, the summary answers 401 |
 | `SMTP_PASS` (and `SMTP_USER`) | The SMTP login |
 | `TURNSTILE_SECRET` or `RECAPTCHA_V3_SECRET` | Checks the login form's captcha, with its site key below |
 | `WEBHOOK`, `TG_BOT_TOKEN`, `DISCORD_WEBHOOK`, `LARK_WEBHOOK`/`LARK_SECRET`, `SC_KEY`, `QMSG_KEY`, `QYWX_AM`, `PUSH_PLUS_KEY` | Waline's other notification channels, only if one is used |

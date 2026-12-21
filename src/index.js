@@ -8,6 +8,7 @@ import { deleteComment, getComments, postComment, putComment } from './comment.j
 import { SECURE_DOMAINS, settings as settingsOf } from './config.js';
 import { createDb } from './db.js';
 import { Answer, HttpError, JSON_TYPE, forMethod, json, text } from './http.js';
+import { hubSummary } from './hub.js';
 import { createLimits } from './limits.js';
 import { handlePasskey, passkeyPath } from './passkey.js';
 import { createPasskeyStore } from './passkey-store.js';
@@ -236,6 +237,7 @@ async function handle(request, env, context) {
 
 export default {
   async fetch(request, env, context) {
+    if (new URL(request.url).pathname === '/api/hub/summary') return hubSummary(request, env);
     const response = forMethod(request, await handle(request, env, context));
 
     // Requests that write (sign-ins, passkey challenges, comments) also clear expired sign-in counters and used

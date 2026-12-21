@@ -8,6 +8,8 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { createHmac, randomBytes } from 'node:crypto';
+
 import jwt from 'jsonwebtoken';
 import phpass from 'phpass';
 import { unstable_startWorker } from 'wrangler';
@@ -16,6 +18,7 @@ import { regionLookup, toSql } from '../scripts/waline-to-d1.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KEY = 'worker-test-key';
+const HUB_SECRET = 'a-hub-secret-that-is-long-enough-for-line';
 const ORIGIN = 'http://localhost:8360';
 const BLOG = 'https://stevehoang.com/posts/hello/';
 const ADMIN = { email: 'owner@example.com', password: 'correct horse battery', display_name: 'Owner', url: 'https://stevehoang.com' };
@@ -47,7 +50,7 @@ function start({ seed } = {}) {
       wrangler('execute', 'DB', '--file', path.join(state, 'seed.sql'));
     }
 
-    const vars = { JWT_TOKEN: KEY, SERVER_URL: ORIGIN, ALLOW_REGISTER: 'true', IPQPS: '0' };
+    const vars = { JWT_TOKEN: KEY, SERVER_URL: ORIGIN, ALLOW_REGISTER: 'true', IPQPS: '0', HUB_SECRET };
 
     worker = await unstable_startWorker({
       config: path.join(root, 'wrangler.jsonc'),
@@ -413,5 +416,54 @@ describe('comment pages', () => {
     assert.deepEqual(shape(await page('page=2&sortBy=insertedAt_desc')), [[101, [201, 202]]]);
     assert.deepEqual(shape(await page('page=1&sortBy=insertedAt_asc')), [[102, []], [101, [202, 201]]]);
     assert.deepEqual(shape(await page('page=3&sortBy=insertedAt_desc')), []);
+  });
+});
+
+/** A service ticket as IO mints it: kind.app.expires.nonce.signature, HMAC-SHA256 in base64url. */
+function ticket({ secret = HUB_SECRET, kind = 's1', app = 'line', expires = Date.now() + 60_000 } = {}) {
+  const body = `${kind}.${app}.${expires}.${randomBytes(16).toString('base64url')}`;
+
+  return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`;
+}
+
+describe('the summary for IO', () => {
+  const seed = [
+    "INSERT INTO wl_Comment (comment, nick, mail, url, status, insertedAt) VALUES ('one', 'A', 'a@example.com', '/posts/a/', 'approved', strftime('%Y-%m-%d %H:%M:%S', 'now', '-1 day'))",
+    "INSERT INTO wl_Comment (comment, nick, mail, url, status, insertedAt) VALUES ('two', 'B', 'b@example.com', '/posts/a/', '', strftime('%Y-%m-%d %H:%M:%S', 'now', '-2 days'))",
+    "INSERT INTO wl_Comment (comment, nick, mail, url, status, insertedAt) VALUES ('old', 'C', 'c@example.com', '/posts/b/', 'approved', '2020-01-01 00:00:00')",
+    "INSERT INTO wl_Comment (comment, nick, mail, url, status) VALUES ('hold', 'D', 'd@example.com', '/posts/b/', 'waiting')",
+    "INSERT INTO wl_Comment (comment, nick, mail, url, status) VALUES ('buy', 'E', 'e@example.com', '/posts/c/', 'spam')",
+  ].join(';\n');
+
+  start({ seed });
+
+  test('counts comments for a live ticket, and names no one', async () => {
+    const res = await call('/api/hub/summary', { headers: { authorization: `Hub ${ticket()}`, referer: null } });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.json.shown, 3);
+    assert.equal(res.json.waiting, 1);
+    assert.equal(res.json.spam, 1);
+    assert.equal(res.json.pages, 2);
+    assert.equal(res.json.days.reduce((sum, day) => sum + day.comments, 0), 2);
+    assert.deepEqual(res.json.top[0], { url: '/posts/a/', comments: 2, last: res.json.top[0].last });
+    assert.equal(res.json.latest.length, 3);
+    assert.match(res.json.latest[0].at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u);
+    for (const word of ['a@example.com', '"A"', 'one', 'hold']) assert.ok(!res.text.includes(word), word);
+  });
+
+  test('refuses a missing, foreign, expired or wrongly signed ticket', async () => {
+    for (const authorization of [
+      null,
+      `Hub ${ticket({ secret: 'another-secret-that-is-long-enough-too' })}`,
+      `Hub ${ticket({ app: 'plan' })}`,
+      `Hub ${ticket({ kind: 'h1' })}`,
+      `Hub ${ticket({ expires: Date.now() - 1 })}`,
+      `Hub ${ticket({ expires: Date.now() + 10 * 60_000 })}`,
+    ]) {
+      const res = await call('/api/hub/summary', { headers: { authorization, referer: null } });
+
+      assert.equal(res.status, 401, String(authorization));
+    }
   });
 });
